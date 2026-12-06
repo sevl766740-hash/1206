@@ -1,1 +1,64 @@
 
+name: build-data-layer-v0.5.1
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 18
+
+      - name: Unpack v0.5.1
+        shell: pwsh
+        run: |
+          Expand-Archive `
+            -LiteralPath ai-client-data-layer-v0.5.1.zip `
+            -DestinationPath probe `
+            -Force
+
+          $packageFiles = Get-ChildItem -Path probe -Filter package.json -File -Recurse
+          $matches = foreach ($file in $packageFiles) {
+            try {
+              $pkg = Get-Content $file.FullName -Raw | ConvertFrom-Json
+              if ($pkg.scripts.'build:app') {
+                $file
+              }
+            } catch {}
+          }
+
+          if (@($matches).Count -ne 1) {
+            throw "Expected exactly one package.json with build:app, found $(@($matches).Count)"
+          }
+
+          $projectDir = $matches[0].Directory.FullName
+          "PROJECT_DIR=$projectDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Install dependencies
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: npm install
+
+      - name: Build application
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: npm run build:app
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: AIClient-data-layer-v0.5.1-Win7-x64
+          path: ${{ env.PROJECT_DIR }}/release/win-unpacked
+          if-no-files-found: error
+          retention-days: 3
+
